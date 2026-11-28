@@ -4,49 +4,27 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Instant};
 
-use candle_core::{DType, Device, Tensor};
-use candle_nn::VarBuilder;
-use candle_transformers::models::llama::{Cache, Llama, LlamaEosToks};
+use candle_core::Tensor;
+use candle_transformers::models::llama::LlamaEosToks;
+
+use yaie::loader::load_model;
 
 fn main() -> anyhow::Result<()> {
     let model_name = "tinyllama";
     let model_path = Path::new(&get_home_dir()).join("models").join(model_name);
-    let device = Device::Cpu;
-
-    // load the model from models folder
-    let config_file = fs::File::open(model_path.join("config.json"))?;
-    let llama_config: candle_transformers::models::llama::LlamaConfig =
-        serde_json::from_reader(config_file)?;
-    let config = llama_config.into_config(false);
-
-    let tokenizer = tokenizers::Tokenizer::from_file(model_path.join("tokenizer.json"))
-        .map_err(anyhow::Error::msg)?;
-    let mut weight_paths = fs::read_dir(&model_path)?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<io::Result<Vec<_>>>()?;
-    weight_paths.retain(|path| {
-        path.extension()
-            .is_some_and(|extension| extension == "safetensors")
-    });
-    weight_paths.sort();
-    if weight_paths.is_empty() {
-        anyhow::bail!(
-            "No .safetensors model weights found in {}",
-            model_path.display()
-        );
-    }
-
-    let var_builder =
-        unsafe { VarBuilder::from_mmaped_safetensors(&weight_paths, DType::F32, &device)? };
-    let model = Llama::load(var_builder, &config)?;
-
-    let mut cache = Cache::new(true, DType::F32, &config, &device)?;
+    let loaded = load_model(&model_path)?;
+    let model = loaded.model;
+    let tokenizer = loaded.tokenizer;
+    let mut cache = loaded.cache;
+    let config = loaded.config;
+    let device = loaded.device;
 
     let prompt = get_prompt();
     let encoding = tokenizer
-        .encode(prompt.as_str(), true)
-        .map_err(anyhow::Error::msg)?;
-    let mut tokens = encoding.get_ids().to_vec();
+        .encode(prompt.as_str(), true) // what does add special tokens do?
+        .map_err(anyhow::Error::msg)?; // what is anyhow::Error::msg?
+
+    let mut tokens = encoding.get_ids().to_vec(); // why do we get ids to vec
     if tokens.is_empty() {
         anyhow::bail!("The prompt produced no tokens");
     }
@@ -60,6 +38,8 @@ fn main() -> anyhow::Result<()> {
     let now = Instant::now();
     // inference loop
     for n in 0..100 {
+        // could be clearer
+        // context = whole thing if first otherwise most recent one
         let context = if n == 0 {
             tokens.as_slice()
         } else {
@@ -67,14 +47,12 @@ fn main() -> anyhow::Result<()> {
         };
 
         let context_length = context.len();
-        // get logits from the model
-        let input = Tensor::new(context, &device)?.unsqueeze(0)?;
-        let logits = model.forward(&input, position, &mut cache)?;
+        let input = Tensor::new(context, &device)?.unsqueeze(0)?; // what is unsqueeze
+        let logits = model.forward(&input, position, &mut cache)?; // what is logits
 
-        // argmax for next token
-        let next_token = logits.argmax(1)?.squeeze(0)?.to_scalar::<u32>()?;
+        let next_token = logits.argmax(1)?.squeeze(0)?.to_scalar::<u32>()?; // what is argmax
         let is_eos = match &config.eos_token_id {
-            Some(LlamaEosToks::Single(eos)) => next_token == *eos,
+            Some(LlamaEosToks::Single(eos)) => next_token == *eos, // why is multiple eos possible
             Some(LlamaEosToks::Multiple(eos_tokens)) => eos_tokens.contains(&next_token),
             None => false,
         };
