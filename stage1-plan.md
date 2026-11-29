@@ -14,8 +14,9 @@ The plan follows these decisions:
   `$HOME/models/tinyllama`.
 - The scheduler is a bounded, FIFO, single-worker queue. It serializes inference
   requests; it does not batch them in Stage 1.
-- Keep the existing CPU device and greedy decoding behavior, with a maximum of
-  100 newly generated tokens, bounded further by the model context length.
+- Keep the existing CPU device and greedy decoding behavior, loading weights
+  and allocating each request's KV cache in FP16 to reduce RAM use. Generate at
+  most 100 new tokens, bounded further by the model context length.
 - Load model weights once at server startup. Create a fresh KV cache for each
   prompt so one request cannot reuse another request's token history.
 - Keep `/` and `/health` behavior unchanged. Do not stream responses.
@@ -94,7 +95,7 @@ pub fn generate_text(
             .max_position_embeddings
             .saturating_sub(prompt_length),
     );
-    let mut cache = Cache::new(true, DType::F32, &loaded.config, &loaded.device)?;
+    let mut cache = Cache::new(true, loaded.dtype, &loaded.config, &loaded.device)?;
     let mut position = 0;
 
     for _ in 0..steps {
@@ -129,7 +130,7 @@ pub fn generate_text(
 ```
 
 The snippet assumes the corresponding Candle imports and that `LoadedModel`
-continues to expose its model, tokenizer, config, and device. Remove the
+exposes its model, tokenizer, config, device, and dtype. Remove the
 persistent `cache` field from `LoadedModel` in `src/loader.rs`; the cache above
 is deliberately constructed per request. Keep the loader responsible only for
 loading reusable model assets.
@@ -233,6 +234,7 @@ let model_path = match env::var_os("YAIE_MODEL_DIR") {
     .join("models")
     .join("tinyllama"),
 };
+println!("Loading model in FP16 from {}", model_path.display());
 let loaded = load_model(&model_path)?;
 let scheduler = Scheduler::new(loaded);
 let app = router(AppState::new(scheduler));
