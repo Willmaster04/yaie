@@ -1,5 +1,6 @@
 use std::{fs, io, path::Path};
 
+use anyhow::Context;
 use candle_core::{DType, Device};
 use candle_nn::VarBuilder;
 use candle_transformers::models::llama::{Config, Llama, LlamaConfig};
@@ -12,13 +13,20 @@ pub struct LoadedModel {
     pub dtype: DType,
 }
 
-// ideally we can run on gpu
-pub fn get_device() -> Device {
-    Device::Cpu
+// If YAIE_DEVICE is set to cuda run on GPU
+pub fn get_device() -> anyhow::Result<Device> {
+    match std::env::var("YAIE_DEVICE").as_deref() {
+        Ok("cpu") => Ok(Device::Cpu),
+        Ok("cuda") => Device::new_cuda(0)
+            .context("could not initialize CUDA device 0"),
+        Ok(value) => anyhow::bail!("unsupported YAIE_DEVICE value: {value}"),
+        _ => Device::cuda_if_available(0)
+            .context("could not select an inference device"),
+    }
 }
 
 pub fn load_model(model_path: &Path) -> anyhow::Result<LoadedModel> {
-    let device = get_device();
+    let device = get_device()?;
     let dtype = DType::F16;
     let config_file = fs::File::open(model_path.join("config.json"))?;
     let llama_config: LlamaConfig = serde_json::from_reader(config_file)?;
