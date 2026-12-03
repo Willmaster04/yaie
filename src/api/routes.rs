@@ -43,6 +43,7 @@ async fn generate(
     State(state): State<AppState>,
     Json(request): Json<GenerateRequest>,
 ) -> Result<Json<GenerateResponse>, ApiError> {
+    eprintln!("received API request with prompt: {}", request.prompt);
     validate_prompt(&request.prompt)?;
     let text = state
         .scheduler

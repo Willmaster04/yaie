@@ -33,7 +33,7 @@ pub fn generate_text(
 
     for _ in 0..steps {
         let context = if position == 0 {
-            tokens.as_slice()
+            tokens.as_slice() // what is slice
         } else {
             &tokens[tokens.len() - 1..]
         };
