@@ -4,6 +4,7 @@ use anyhow::Context;
 use yaie::{
     api::{routes::router, state::AppState},
     loader::load_model,
+    sampler::{Sampler, SamplingMode},
     scheduler::Scheduler,
 };
 
@@ -21,7 +22,8 @@ async fn main() -> anyhow::Result<()> {
     let loaded = load_model(&model_path)
         .with_context(|| format!("failed to load model from {}", model_path.display()))?;
     println!("Model loaded successfully.");
-    let state = AppState::new(Scheduler::new(loaded));
+    let sampler = Sampler::new(SamplingMode::Greedy, 0)?;
+    let state = AppState::new(Scheduler::new(loaded, Box::new(sampler)));
 
     let address = env::var("YAIE_API_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
     let listener = tokio::net::TcpListener::bind(&address).await?;

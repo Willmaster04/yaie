@@ -1,4 +1,4 @@
-use crate::{executor::generate_text, loader::LoadedModel};
+use crate::{executor::generate_text, loader::LoadedModel, sampler::TokenSampler};
 
 const QUEUE_CAPACITY: usize = 32;
 const MAX_NEW_TOKENS: usize = 100;
@@ -14,12 +14,12 @@ pub struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(loaded: LoadedModel) -> Self {
+    pub fn new(loaded: LoadedModel, mut sampler: Box<dyn TokenSampler>) -> Self {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<InferenceRequest>(QUEUE_CAPACITY);
 
         tokio::task::spawn_blocking(move || {
             while let Some(request) = receiver.blocking_recv() {
-                let result = generate_text(&loaded, &request.prompt, MAX_NEW_TOKENS);
+                let result = generate_text(&loaded, &request.prompt, MAX_NEW_TOKENS, &mut *sampler);
                 let _ = request.response.send(result);
             }
         });
@@ -38,3 +38,5 @@ impl Scheduler {
             .map_err(|_| anyhow::anyhow!("inference worker dropped the response"))?
     }
 }
+
+// Should batch requests

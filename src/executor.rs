@@ -1,12 +1,13 @@
 use candle_core::Tensor;
 use candle_transformers::models::llama::{Cache, LlamaEosToks};
 
-use crate::loader::LoadedModel;
+use crate::{loader::LoadedModel, sampler::TokenSampler};
 
 pub fn generate_text(
     loaded: &LoadedModel,
     prompt: &str,
     max_new_tokens: usize,
+    sampler: &mut dyn TokenSampler,
 ) -> anyhow::Result<String> {
     anyhow::ensure!(!prompt.trim().is_empty(), "prompt must not be empty");
 
@@ -33,14 +34,15 @@ pub fn generate_text(
 
     for _ in 0..steps {
         let context = if position == 0 {
-            tokens.as_slice() // what is slice
+            tokens.as_slice()
         } else {
             &tokens[tokens.len() - 1..]
         };
+
         let context_length = context.len();
         let input = Tensor::new(context, &loaded.device)?.unsqueeze(0)?;
         let logits = loaded.model.forward(&input, position, &mut cache)?;
-        let next_token = logits.argmax(1)?.squeeze(0)?.to_scalar::<u32>()?;
+        let next_token = sampler.sample(&logits.squeeze(0)?)?;
 
         let is_eos = match &loaded.config.eos_token_id {
             Some(LlamaEosToks::Single(eos)) => next_token == *eos,
