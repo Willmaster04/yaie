@@ -45,13 +45,18 @@ async fn generate(
 ) -> Result<Json<GenerateResponse>, ApiError> {
     eprintln!("received API request with prompt: {}", request.prompt);
     validate_prompt(&request.prompt)?;
+    let prompt = format_tinyllama_chat_prompt(&request.prompt);
     let text = state
         .scheduler
-        .generate(request.prompt)
+        .generate(prompt)
         .await
         .map_err(ApiError::Internal)?;
 
     Ok(Json(GenerateResponse { text }))
+}
+
+fn format_tinyllama_chat_prompt(prompt: &str) -> String {
+    format!("<|user|>\n{prompt}</s>\n<|assistant|>")
 }
 
 fn validate_prompt(prompt: &str) -> Result<(), ApiError> {
@@ -83,7 +88,15 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
-    use super::{ApiError, validate_prompt};
+    use super::{ApiError, format_tinyllama_chat_prompt, validate_prompt};
+
+    #[test]
+    fn formats_user_prompt_with_assistant_generation_prefix() {
+        assert_eq!(
+            format_tinyllama_chat_prompt("hello"),
+            "<|user|>\nhello</s>\n<|assistant|>"
+        );
+    }
 
     #[test]
     fn rejects_whitespace_only_prompt() {

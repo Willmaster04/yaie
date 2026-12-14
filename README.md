@@ -52,8 +52,9 @@ Invoke-RestMethod -Uri "http://127.0.0.1:3000/generate" -Method Post -ContentTyp
 ```
 
 The response is JSON with a `text` field. Inference uses greedy decoding and
-returns up to 100 generated tokens. Empty prompts receive HTTP 400; model or
-inference failures return an error response.
+returns up to 100 generated tokens. The API formats the supplied prompt as a
+TinyLlama user message and adds an assistant generation prefix. Empty prompts
+receive HTTP 400; model or inference failures return an error response.
 
 Set `YAIE_API_ADDR` to change the bind address, for example
 `YAIE_API_ADDR=127.0.0.1:8080 cargo run --bin api`.
@@ -135,7 +136,7 @@ workaround; using a supported toolkit version avoids that caveat.
 ```sh
 # CUDA 13.5 workaround
 CUDARC_CUDA_VERSION=13040 cargo check --features cuda
-CUDARC_CUDA_VERSION=13040 YAIE_DEVICE=cuda cargo run --release --features cuda
+CUDARC_CUDA_VERSION=13040 YAIE_DEVICE=cuda cargo run --bin yaie --release --features cuda
 CUDARC_CUDA_VERSION=13040 YAIE_DEVICE=cuda cargo run --bin api --release --features cuda
 ```
 
